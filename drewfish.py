@@ -5,25 +5,14 @@ import chess
 import chess.engine
 import subprocess
 import random
+import time
 import os
-from colorama import Fore, Style, init
-init()
+import math
 
-print("Loading engine...")
-try:
-    if "nt" in os.name:
-        nt = True
-        print("engine off")
-        # engine = chess.engine.SimpleEngine.popen_uci("C:\\Users\\andre\\Downloads\\stockfish-windows-arm64-universal\\stockfish\\stockfish-windows-arm64-universal.exe")
-    elif "posix" in os.name:
-        nt = False
-        engine = chess.engine.SimpleEngine.popen_uci("/home/drew/Downloads/stockfish/stockfish-linux-x86-64-universal")
-    else:
-        print("Unexpected OS.")
-except FileNotFoundError:
-    print("Make sure the engine in in the directory.")
-    print("You can change the directory on lines 14/16 depending on your OS.")
-print("Engine loaded.")
+nt = False
+if "nt" in os.name:
+    nt = True
+
 
 game_moves = []
 # per square tables
@@ -224,8 +213,6 @@ def move():
             if move == "pop":
                 board.pop()
                 board.pop()
-                game_moves.pop()
-                game_moves.pop()
                 print(board)
             else:
                 print("Invalid.")
@@ -278,9 +265,10 @@ def minmax(alpha, beta, depth, maxxing):
         
         return best
 
-def calculate(depth, review, verbose, full_window):
+def calculate(depth, review, verbose, full_window, on_progress=None):
     best_moves, best_score, moves_all, moves_all_score = [], None, [], []
     mover_white = board.turn == chess.WHITE
+    checked09 = 0
 
     # review means game review feature
     if review:
@@ -301,7 +289,11 @@ def calculate(depth, review, verbose, full_window):
         board.push(move)
         score = minmax(alpha, beta, depth - 1, not mover_white)    
         board.pop()
+        checked09 += 1
+        if on_progress:
+            on_progress(checked09, len(list(board.legal_moves)))
         if verbose: print(score, board.san(move))
+        else: print("Calculating", str(checked09) + "/" + str(len(list(board.legal_moves))) + "   ", end="\r")
         moves_all_score.append(score)
         moves_all.append(move)
 
@@ -313,127 +305,42 @@ def calculate(depth, review, verbose, full_window):
     
     return random.choice(best_moves), best_score, moves_all, moves_all_score
 
-
-def material(board: chess.Board, color: chess.Color) -> int:
-    return sum(
-        len(board.pieces(piece_type, color)) * value
-        for piece_type, value in piece_values.items()
-    )
-
-def material_diff(b, color):
-    # material balance from color's perspective
-    return material(b, color) - material(b, not color)
-
-def settled_material(b, color):
-    # material diff for color once both sides stop capturing
-    def q(alpha, beta):
-        stand = material_diff(b, b.turn)
-        if stand >= beta: return beta
-        alpha = max(alpha, stand)
-        for m in list(b.legal_moves):
-            if b.is_capture(m):
-                b.push(m)
-                s = -q(-beta, -alpha)
-                b.pop()
-                if s >= beta: return beta
-                alpha = max(alpha, s)
-        return alpha
-    s = q(-10**6, 10**6)
-    return s if b.turn == color else -s
-
-def sacrificed(move):
-    mover = board.turn
-    before = material_diff(board, mover)
-    after = board.copy()
-    after.push(move)
-    return settled_material(after, mover) <= before - 200
-
-def classify(move):
-    white = board.turn == chess.WHITE
-    _, _, moves, scores = calculate(3, None, False, full_window=True)
-    sign = 1 if white else -1
-    cp = {m: max(-3000, min(3000, s * sign)) for m, s in zip(moves, scores)}  
-
-    ranked = sorted(cp.values(), reverse=True)
-    loss = ranked[0] - cp[move]
-
-    if loss == 0:
-        if sacrificed(move):                   
-            return Fore.CYAN + "brilliant" + Style.RESET_ALL
-        if len(ranked) > 1 and ranked[0] - ranked[1] >= 150:
-            return Fore.BLUE + "great" + Style.RESET_ALL
-        return Fore.GREEN + "best" + Style.RESET_ALL
-    if loss <= 20:  return Fore.GREEN + "excellent" + Style.RESET_ALL
-    if loss <= 50:  return Fore.GREEN + "good" + Style.RESET_ALL
-    if loss <= 100: return "an " + Fore.YELLOW + "inaccuracy" + Style.RESET_ALL
-    if loss <= 300: return "a " + Fore.YELLOW + "mistake" + Style.RESET_ALL
-    return "a " + Fore.RED + "blunder" + Style.RESET_ALL
-
-
-
-
-
         
-while True:
-    white = input("Play as white? Y/N: ")
-    if white.lower().strip() == "y":
-        white = True
-        break
-    elif white.lower().strip() == "n":
-        white = False
-        break
-    else:
-        print("Invalid.")
+if __name__ == "__main__":
+    while True:
+        white = input("Play as white? Y/N: ")
+        if white.lower().strip() == "y":
+            white = True
+            break
+        elif white.lower().strip() == "n":
+            white = False
+            break
+        else:
+            print("Invalid.")
 
-engine_white = not white
+    engine_white = not white
 
-if white:
-    print(board)
-    move()
+    if white:
+        print(board)
+        move()
 
+    while not board.is_game_over():
+        if nt:
+            os.system("cls")
+        else:
+            subprocess.run("clear")
+        print("\"No son, we have Stockfish at home.\"")
+        print("You are playing as white.") if white else print("You are playing as black.")
 
-while not board.is_game_over():
-    if nt:
-        os.system("cls")
-    else:
-        subprocess.run("clear")
-    print("\"No son, we have Stockfish at home.\"")
-    print("You are playing as white.") if white else print("You are playing as black.")
+        # Depth calculation (n-ply)
+        result = calculate(5, None, False, False)
+        print("Engine plays:", board.san(result[0]), "    ")
+        board.push(result[0])
+        game_moves.append(result[0])
 
+        print(board)
+        move()
 
-    # Depth calculation (n-ply)
-    result = calculate(5, None, True, False)
-    print("Engine plays:", board.san(result[0]), "(" + str(result[1]) + ")")
-    board.push(result[0])
-    game_moves.append(result[0])
-
-    print(board)
-    move()
-
-
-print(board.ply() * 2)
-print(board.outcome().termination)
-print(board.outcome().winner)
-print("Enter to see game review.")
-input()
-
-
-board = chess.Board(alt_board)
-print(game_moves)
-for i, j in enumerate(game_moves):
-    print(j)
-    print("Move", i)
-    result_move = calculate(3, j, False, False)
-    result = calculate(3, None, True, False)
-    print("DrewFish thinks", board.san(j), "is", classify(j), "and is worth", result_move[1])
-    print("DrewFish thinks", board.san(result[0]), "is best and is worth", result[1])
-    if not nt:
-        result_bot = engine.play(board, chess.engine.Limit(time=0.1)).move
-        info = engine.analyse(board, chess.engine.Limit(time=0.1))
-        score = info["score"]
-    
-        print("Stockfish thinks", board.san(result_bot), "is best and is worth", score.white().score(mate_score=999999)) # STOCKFISH
-
-    board.push(j)
-    print(board)
-    input("Continue: ")
+    print(board.ply() * 2)
+    print(board.outcome().termination)
+    print(board.outcome().winner)
