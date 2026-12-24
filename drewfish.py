@@ -73,15 +73,16 @@ pst_queen = [
 -20,-10,-10, -5, -5,-10,-10,-20
 ]
 
+# please stop bringing out your queen on move 2
 pst_queen_earlygame = [
 -20,-10,-10, -5, -5,-10,-10,-20,
 -10,  0,  0,  0,  0,  0,  0,-10,
 -10,  0,  0,  0,  0,  0,  0,-10,
--5,  0,  0,  0,  0,  0,  0, -5,
--5,  0,  0,  0,  0,  0,  0, -5,
--10,  5,  5,  5,  0,  0,  0,-10,
--10,  0,  5,  5,  5,  0,  0,-10,
--20,-10,-10, 15, 15, -10,-10,-20
+-5,  0,  0,  0,  0,  0,  0,  -5,
+5,  0,  0,  0,  0,  0,  0,   -5,
+-10,  0,-30,  0,  0,-30,  0,-10,
+-10,  0,  0,  5,  5,  0,  0,-10,
+-20,-10,-10, 25, 15, -10,-10,-20
 ]
 
 pst_king = [
@@ -121,6 +122,8 @@ piece_values = {
     chess.PAWN: 100,
     chess.KING: 0
 }
+
+
 
 def evaluate():
     # Material score
@@ -231,6 +234,53 @@ def move_order_key(move):
         score += piece_values[move.promotion]
     return -score
 
+def quiescence(alpha, beta, maxxing, ply=0):
+    in_check = board.is_check()
+
+    # Checkmate / stalemate
+    if not any(board.legal_moves):
+        if in_check:
+            # subtract ply so that faster mates score higher
+            return -(999999 - ply) if maxxing else (999999 - ply)
+        return 0
+
+    if in_check:
+        # You can't "do nothing" while in check, so search every evasion
+        best = -float("inf") if maxxing else float("inf")
+        moves = list(board.legal_moves)
+    else:
+
+        best = evaluate()
+        if maxxing:
+            if best >= beta:
+                return best
+            alpha = max(alpha, best)
+        else:
+            if best <= alpha:
+                return best
+            beta = min(beta, best)
+
+        moves = [m for m in board.legal_moves
+                 if board.is_capture(m) or m.promotion == chess.QUEEN]
+
+    moves.sort(key=move_order_key)
+
+    for move in moves:
+        board.push(move)
+        score = quiescence(alpha, beta, not maxxing, ply + 1)
+        board.pop()
+
+        if maxxing:
+            best = max(best, score)
+            alpha = max(alpha, best)
+        else:
+            best = min(best, score)
+            beta = min(beta, best)
+
+        if alpha >= beta:
+            break
+
+    return best
 
 def minmax(alpha, beta, depth, maxxing):
     if board.is_checkmate():
@@ -238,8 +288,8 @@ def minmax(alpha, beta, depth, maxxing):
     elif board.is_game_over() or board.is_repetition(3):
         return 0
     if depth == 0:
-        return evaluate()
-
+        return quiescence(alpha, beta, maxxing)
+    
     moves = sorted(board.legal_moves, key=move_order_key)
 
     if maxxing:

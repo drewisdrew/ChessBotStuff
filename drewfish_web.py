@@ -69,7 +69,7 @@ PAGE = r"""<!doctype html>
       <select id="depth">
         <option value="3">3 (fast)</option>
         <option value="4">4</option>
-        <option value="5" selected>5 (original)</option>
+        <option value="5" selected>5 (strong)</option>
       </select>
     </label>
     <ol id="moves"></ol>
@@ -109,7 +109,7 @@ async function run(path, body) {
       const search = api("/api/engine", {depth: Number($("depth").value)});
       const timer = setInterval(async () => {
         const p = await api("/api/progress");
-        if (busy && p.total) $("progress").textContent = `Calculating ${p.done}/${p.total}`;
+        if (busy && p.total) $("progress").textContent = `Drewfish is thinking... ${p.done}/${p.total}`;
       }, 200);
       try {
         update(await search);
@@ -121,6 +121,7 @@ async function run(path, body) {
     busy = false; render();
   } catch (e) {
     busy = false;
+    $("status").hidden = false;
     $("status").textContent = "Something broke. Check the terminal, then reload.";
   }
 }
@@ -167,10 +168,10 @@ function render() {
       $("board").appendChild(el);
     }
   }
-
-  $("status").textContent = S.result ? S.result
-    : S.turn !== S.human ? "Drewfish is thinking…"
-    : "Your move";
+  
+  const myTurn = !busy && S.turn === S.human;
+  $("status").hidden = !S.result && !myTurn;
+  $("status").textContent = S.result || (myTurn ? "Your move" : "");
 
   $("moves").innerHTML = "";
   for (let i = 0; i < S.history.length; i += 2) {
